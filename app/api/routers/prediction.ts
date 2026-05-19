@@ -4,7 +4,7 @@ import { getDb } from "../queries/connection";
 import { predictions, batchJobs } from "@db/schema";
 import { desc, eq, and, sql } from "drizzle-orm";
 
-const ML_SERVICE_URL = process.env.ML_SERVICE_URL || "http://localhost:8000";
+const ML_SERVICE_URL = process.env.ML_SERVICE_URL || "http://ideal-encouragement.railway.internal:8000";
 
 interface MLResult {
   classification: string;
@@ -36,40 +36,53 @@ export const predictionRouter = createRouter({
         parameters: z.record(z.string(), z.any()).optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const startTime = Date.now();
 
+      // FIX: Manually map CamelCase to snake_case for Python
       const response = await fetch(`${ML_SERVICE_URL}/predict/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
+        body: JSON.stringify({
+          email_text: input.emailText,
+          scenario: input.scenario,
+          model_type: input.modelType,
+          model_name: input.modelName,
+          parameters: input.parameters || {},
+        }),
       });
 
       if (!response.ok) {
-        throw new Error(`ML service error: ${response.statusText}`);
+        const errorText = await response.text();
+        throw new Error(`ML service error (${response.status}): ${errorText}`);
       }
 
       const result = (await response.json()) as MLResult;
-      // COMMENT OUT THESE LINES BELOW:
-      /*
-      const db = getDb();
 
-      await db.insert(predictions).values({
-        emailText: input.emailText,
-        scenario: input.scenario,
-        modelType: input.modelType,
-        modelName: result.model_name,
-        classification: result.classification,
-        confidence: result.confidence.toString(),
-        f1Score: result.f1_score?.toString() || null,
-        explanation: result.explanation || null,
-        perturbationType: input.parameters?.perturbation || null,
-        perturbedText: result.perturbed_text || null,
-        inputTokens: result.input_tokens || null,
-        inferenceMs: result.inference_ms || Date.now() - startTime,
-        corpus: input.parameters?.target_corpus || input.parameters?.source_corpus || null,
-      });
-      */
+      // RESTORED: Save to database so your History/Analytics work
+      try {
+        const db = getDb();
+        await db.insert(predictions).values({
+          userId: ctx.user?.id || null,
+          emailText: input.emailText,
+          scenario: input.scenario,
+          modelType: input.modelType,
+          modelName: result.model_name,
+          classification: result.classification,
+          confidence: result.confidence.toString(),
+          f1Score: result.f1_score?.toString() || null,
+          explanation: result.explanation || null,
+          perturbationType: input.parameters?.perturbation || null,
+          perturbedText: result.perturbed_text || null,
+          inputTokens: result.input_tokens || null,
+          inferenceMs: result.inference_ms || Date.now() - startTime,
+          corpus: input.parameters?.target_corpus || input.parameters?.source_corpus || null,
+        });
+      } catch (dbError) {
+        console.error("Failed to save prediction to DB:", dbError);
+        // We still return the result to the user even if DB save fails
+      }
+
       return result;
     }),
 
@@ -91,10 +104,11 @@ export const predictionRouter = createRouter({
         parameters: z.record(z.string(), z.any()).optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const db = getDb();
 
       await db.insert(batchJobs).values({
+        userId: ctx.user?.id || null,
         name: input.name,
         scenario: input.scenario,
         modelType: input.modelType,
@@ -112,15 +126,16 @@ export const predictionRouter = createRouter({
 
       const jobId = job.id;
 
+      // FIX: Manually map CamelCase to snake_case for Python
       const response = await fetch(`${ML_SERVICE_URL}/predict/batch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           emails: input.emails,
           scenario: input.scenario,
-          modelType: input.modelType,
-          modelName: input.modelName,
-          parameters: input.parameters,
+          model_type: input.modelType,
+          model_name: input.modelName,
+          parameters: input.parameters || {},
         }),
       });
 
