@@ -50,7 +50,8 @@ export const predictionRouter = createRouter({
       }
 
       const result = (await response.json()) as MLResult;
-
+      // COMMENT OUT THESE LINES BELOW:
+      /*
       const db = getDb();
 
       await db.insert(predictions).values({
@@ -68,7 +69,7 @@ export const predictionRouter = createRouter({
         inferenceMs: result.inference_ms || Date.now() - startTime,
         corpus: input.parameters?.target_corpus || input.parameters?.source_corpus || null,
       });
-
+      */
       return result;
     }),
 
